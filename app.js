@@ -19,12 +19,18 @@
     'Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'
   ];
 
+  const CARDIO_TYPES = ['Koşu Bandı', 'Yürüyüş', 'Bisiklet', 'Eliptik', 'Özel'];
+
   // Uygulama durumu
   const state = {
     tab: 'antrenman', // 'antrenman' | 'gecmis' | 'takvim' | 'ayarlar'
+    workoutSubTab: 'agirlik', // 'agirlik' | 'kardiyo' | 'supplement'
     days: [],
     exercises: [],
     sets: [],
+    cardio: [],
+    supplements: [],
+    supplementLogs: [],
     settings: {
       restDuration: 90,
       soundEnabled: true,
@@ -36,12 +42,25 @@
     // Set giriş alanları
     inputWeight: 20,
     inputReps: 10,
-    // Geçmiş görünümü seçili hareketi
+    // Kardiyo form alanları
+    cardioForm: {
+      type: 'Koşu Bandı',
+      customType: '',
+      durationMin: '20',
+      distanceKm: '',
+      speedKmh: '',
+      incline: '',
+      calories: ''
+    },
+    // Geçmiş görünümü seçili hareketi ve kardiyo dönemi
     historyExerciseId: null,
+    historyCardioPeriod: 'month', // 'week' | 'month' | '30d' | 'all'
     // Takvim durumu
     calendarMode: 'month', // 'month' | 'week'
     calendarCursor: new Date(),
     selectedCalendarDate: '',
+    // Tarih değişimi kontrolü
+    activeDateKey: '',
     // Dinlenme sayacı durumu
     timer: {
       durationSec: 90,
@@ -788,6 +807,9 @@
         const daysN = Array.isArray(parsed.data.days) ? parsed.data.days.length : 0;
         const exN = Array.isArray(parsed.data.exercises) ? parsed.data.exercises.length : 0;
         const setsN = parsed.data.sets.length;
+        const cardioN = Array.isArray(parsed.data.cardio) ? parsed.data.cardio.length : 0;
+        const supN = Array.isArray(parsed.data.supplements) ? parsed.data.supplements.length : null;
+        const supLogsN = Array.isArray(parsed.data.supplementLogs) ? parsed.data.supplementLogs.length : 0;
 
         openModal({
           title: 'Yedekten Geri Yükle',
@@ -795,17 +817,20 @@
           bodyHtml: `
             <p class="modal-desc">Seçilen yedek dosyası mevcut verilerin üzerine yazılacak:</p>
             <div class="import-summary">
-              <div><span>Antrenman Günü</span><strong>${daysN}</strong></div>
-              <div><span>Hareket Şablonu</span><strong>${exN}</strong></div>
-              <div><span>Kayıtlı Set</span><strong>${setsN}</strong></div>
+              <div><span>Gün</span><strong>${daysN}</strong></div>
+              <div><span>Hareket</span><strong>${exN}</strong></div>
+              <div><span>Set</span><strong>${setsN}</strong></div>
+              <div><span>Kardiyo</span><strong>${cardioN}</strong></div>
+              <div><span>Supplement</span><strong>${supN !== null ? supN : '4 (Vars.)'}</strong></div>
+              <div><span>Alım Kaydı</span><strong>${supLogsN}</strong></div>
             </div>
-            <p class="modal-note">Devam etmek istediğinden emin misin?</p>
+            <p class="modal-note">${supN === null ? 'Eski sürüm yedek algılandı: mevcut ağırlık verilerin korunur ve varsayılan supplement listesi yüklenir.' : 'Devam etmek istediğinden emin misin?'}</p>
           `,
           onConfirm: async () => {
             try {
               const res = await ZibamDB.importAllData(parsed);
               await reloadAllState();
-              showToast(`Geri yüklendi: ${res.setsCount} set, ${res.daysCount} gün.`, 'success', 3200);
+              showToast(`Geri yüklendi: ${res.setsCount} set, ${res.cardioCount} kardiyo.`, 'success', 3200);
               return true;
             } catch (e) {
               showToast('Geri yükleme hatası: ' + e.message, 'danger', 3200);
@@ -892,8 +917,462 @@
     `;
   }
 
+  // --- Kardiyo & Supplement Yardımcıları ve Eylemleri ---
+  function formatDurationTR(totalMin) {
+    const mins = Math.max(0, Math.round(Number(totalMin) || 0));
+    if (mins < 60) return `${mins} dk`;
+    const h = Math.floor(mins / 60);
+    const rem = mins % 60;
+    return rem > 0 ? `${h} sa ${rem} dk` : `${h} sa`;
+  }
+
+  function formatCardioMeta(rec) {
+    const parts = [];
+    if (rec.distanceKm !== null && rec.distanceKm !== undefined) parts.push(`${formatWeight(rec.distanceKm)} km`);
+    if (rec.speedKmh !== null && rec.speedKmh !== undefined) parts.push(`${formatWeight(rec.speedKmh)} km/h`);
+    if (rec.incline) parts.push(`Eğim/Sv: ${rec.incline}`);
+    if (rec.calories !== null && rec.calories !== undefined) parts.push(`${rec.calories} kcal`);
+    return parts.join(' • ');
+  }
+
+  function getCardioForDate(dateKey) {
+    return state.cardio
+      .filter((c) => c.date === dateKey)
+      .sort((a, b) => a.timestamp - b.timestamp);
+  }
+
+  function getCardioForPeriod(period) {
+    const now = new Date();
+    const todayKey = getTodayKey();
+    let startKey = null;
+
+    if (period === 'week') {
+      startKey = formatDateKey(getWeekStartMonday(now));
+    } else if (period === 'month') {
+      startKey = formatDateKey(new Date(now.getFullYear(), now.getMonth(), 1));
+    } else if (period === '30d') {
+      const d30 = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 29);
+      startKey = formatDateKey(d30);
+    }
+
+    return state.cardio
+      .filter((c) => (!startKey || (c.date >= startKey && c.date <= todayKey)))
+      .slice()
+      .sort((a, b) => b.date.localeCompare(a.date) || b.timestamp - a.timestamp);
+  }
+
+  function getSupplementLogsMapForDate(dateKey) {
+    const map = new Map();
+    for (const log of state.supplementLogs) {
+      if (log.date === dateKey && log.taken) {
+        map.set(log.supplementId, log);
+      }
+    }
+    return map;
+  }
+
+  function getTodaySupplementProgress() {
+    const todayKey = getTodayKey();
+    const todayMap = getSupplementLogsMapForDate(todayKey);
+    const total = state.supplements.length;
+    const completed = state.supplements.filter((s) => todayMap.has(s.id)).length;
+    return { completed, total, todayMap };
+  }
+
+  function syncCardioFormFromDOM() {
+    const durEl = document.getElementById('cardio-duration');
+    const customEl = document.getElementById('cardio-custom-type');
+    const distEl = document.getElementById('cardio-distance');
+    const speedEl = document.getElementById('cardio-speed');
+    const incEl = document.getElementById('cardio-incline');
+    const calEl = document.getElementById('cardio-calories');
+
+    if (durEl) state.cardioForm.durationMin = durEl.value;
+    if (customEl) state.cardioForm.customType = customEl.value;
+    if (distEl) state.cardioForm.distanceKm = distEl.value;
+    if (speedEl) state.cardioForm.speedKmh = speedEl.value;
+    if (incEl) state.cardioForm.incline = incEl.value;
+    if (calEl) state.cardioForm.calories = calEl.value;
+  }
+
+  function adjustCardioDuration(delta) {
+    syncCardioFormFromDOM();
+    const cur = parseInt(state.cardioForm.durationMin, 10) || 0;
+    const next = Math.max(1, cur + delta);
+    state.cardioForm.durationMin = String(next);
+    const durEl = document.getElementById('cardio-duration');
+    if (durEl) durEl.value = state.cardioForm.durationMin;
+  }
+
+  async function handleSaveCardio() {
+    syncCardioFormFromDOM();
+    const isCustom = state.cardioForm.type === 'Özel';
+    const finalType = isCustom ? state.cardioForm.customType.trim() : state.cardioForm.type;
+    if (!finalType) {
+      showToast('Lütfen özel kardiyo türünü yazın.', 'danger');
+      return;
+    }
+
+    const dur = parseInt(state.cardioForm.durationMin, 10);
+    if (!Number.isFinite(dur) || dur < 1) {
+      showToast('Süre en az 1 dakika olmalıdır.', 'danger');
+      return;
+    }
+
+    try {
+      const rec = await ZibamDB.addCardio({
+        type: finalType,
+        durationMin: dur,
+        distanceKm: state.cardioForm.distanceKm,
+        speedKmh: state.cardioForm.speedKmh,
+        incline: state.cardioForm.incline,
+        calories: state.cardioForm.calories,
+        date: getTodayKey()
+      });
+
+      state.cardio.push(rec);
+      // İsteğe bağlı alanları temizle, türü ve süreyi hızlı tekrar için koru
+      state.cardioForm.distanceKm = '';
+      state.cardioForm.speedKmh = '';
+      state.cardioForm.incline = '';
+      state.cardioForm.calories = '';
+      if (isCustom) state.cardioForm.customType = '';
+
+      showToast(`${rec.type} (${rec.durationMin} dk) kaydedildi.`, 'volt', 2400);
+      render();
+    } catch (err) {
+      showToast(err.message || 'Kardiyo kaydedilemedi.', 'danger');
+    }
+  }
+
+  async function handleDeleteCardio(cardioId) {
+    await ZibamDB.deleteCardio(cardioId);
+    state.cardio = state.cardio.filter((c) => c.id !== cardioId);
+    showToast('Kardiyo kaydı silindi.');
+    render();
+  }
+
+  async function handleToggleSupplement(supplementId) {
+    const sup = state.supplements.find((s) => s.id === supplementId);
+    if (!sup) return;
+    const todayKey = getTodayKey();
+    const logId = `${todayKey}__${supplementId}`;
+    const alreadyTaken = state.supplementLogs.some((l) => l.id === logId && l.taken);
+
+    const record = await ZibamDB.toggleSupplementLog({
+      date: todayKey,
+      supplementId: sup.id,
+      supplementName: sup.name,
+      dose: sup.dose || '',
+      taken: !alreadyTaken
+    });
+
+    state.supplementLogs = state.supplementLogs.filter((l) => l.id !== logId);
+    if (record) {
+      state.supplementLogs.push(record);
+      const { completed, total } = getTodaySupplementProgress();
+      if (total > 0 && completed === total) {
+        showToast(`Tüm günlük supplementler tamamlandı! (${completed}/${total})`, 'volt', 2600);
+      }
+    }
+    render();
+  }
+
+  function openAddSupplementModal() {
+    openModal({
+      title: 'Yeni Supplement Ekle',
+      confirmText: 'Ekle',
+      bodyHtml: `
+        <label class="field-label" for="sup-name-input">Supplement Adı</label>
+        <input id="sup-name-input" class="text-input" type="text" placeholder="Örn: D3 Vitamini, ZMA, Whey Protein" maxlength="45" autocomplete="off">
+        <label class="field-label" for="sup-dose-input" style="margin-top:12px;">Doz / Not (İsteğe Bağlı)</label>
+        <input id="sup-dose-input" class="text-input" type="text" placeholder="Örn: 1 kapsül • Akşam yemeği" maxlength="60" autocomplete="off">
+      `,
+      onConfirm: async (bodyEl) => {
+        const name = bodyEl.querySelector('#sup-name-input').value.trim();
+        const dose = bodyEl.querySelector('#sup-dose-input').value.trim();
+        if (!name) {
+          showToast('Lütfen supplement adını girin.', 'danger');
+          return false;
+        }
+        const added = await ZibamDB.addSupplement({ name, dose });
+        state.supplements.push(added);
+        showToast(`"${added.name}" eklendi.`, 'success');
+        render();
+        return true;
+      }
+    });
+  }
+
+  function openEditSupplementModal(supplementId) {
+    const sup = state.supplements.find((s) => s.id === supplementId);
+    if (!sup) return;
+    openModal({
+      title: 'Supplement Düzenle',
+      confirmText: 'Güncelle',
+      bodyHtml: `
+        <label class="field-label" for="sup-name-input">Supplement Adı</label>
+        <input id="sup-name-input" class="text-input" type="text" value="${escapeHtml(sup.name)}" maxlength="45" autocomplete="off">
+        <label class="field-label" for="sup-dose-input" style="margin-top:12px;">Doz / Not</label>
+        <input id="sup-dose-input" class="text-input" type="text" value="${escapeHtml(sup.dose || '')}" placeholder="Örn: 5 g • Günlük" maxlength="60" autocomplete="off">
+      `,
+      onConfirm: async (bodyEl) => {
+        const name = bodyEl.querySelector('#sup-name-input').value.trim();
+        const dose = bodyEl.querySelector('#sup-dose-input').value.trim();
+        if (!name) {
+          showToast('Supplement adı boş olamaz.', 'danger');
+          return false;
+        }
+        const updated = await ZibamDB.updateSupplement({ id: sup.id, name, dose });
+        state.supplements = state.supplements.map((s) => (s.id === sup.id ? updated : s));
+        showToast(`"${updated.name}" güncellendi.`, 'success');
+        render();
+        return true;
+      }
+    });
+  }
+
+  function openDeleteSupplementConfirm(supplementId) {
+    const sup = state.supplements.find((s) => s.id === supplementId);
+    if (!sup) return;
+    openModal({
+      title: 'Supplementi Sil',
+      confirmText: 'Sil',
+      danger: true,
+      bodyHtml: `
+        <p class="modal-desc"><strong>${escapeHtml(sup.name)}</strong> günlük listeden kaldırılsın mı?</p>
+        <p class="modal-note">Geçmiş günlere ait alım kayıtların Takvim ve yedeklerde korunur.</p>
+      `,
+      onConfirm: async () => {
+        await ZibamDB.deleteSupplement(sup.id);
+        state.supplements = state.supplements.filter((s) => s.id !== sup.id);
+        showToast(`"${sup.name}" silindi.`);
+        render();
+        return true;
+      }
+    });
+  }
+
+  function renderWorkoutSubNav() {
+    const todayKey = getTodayKey();
+    const todayCardioCount = getCardioForDate(todayKey).length;
+    const { completed, total } = getTodaySupplementProgress();
+
+    return `
+      <div class="subtab-bar" role="tablist" aria-label="Antrenman Bölümleri">
+        <button type="button" class="subtab-btn ${state.workoutSubTab === 'agirlik' ? 'active' : ''}" data-action="workout-subtab" data-subtab="agirlik" role="tab" aria-selected="${state.workoutSubTab === 'agirlik'}">
+          Ağırlık
+        </button>
+        <button type="button" class="subtab-btn ${state.workoutSubTab === 'kardiyo' ? 'active' : ''}" data-action="workout-subtab" data-subtab="kardiyo" role="tab" aria-selected="${state.workoutSubTab === 'kardiyo'}">
+          Kardiyo${todayCardioCount > 0 ? `<span class="subtab-badge">${todayCardioCount}</span>` : ''}
+        </button>
+        <button type="button" class="subtab-btn ${state.workoutSubTab === 'supplement' ? 'active' : ''}" data-action="workout-subtab" data-subtab="supplement" role="tab" aria-selected="${state.workoutSubTab === 'supplement'}">
+          Supplement${total > 0 ? `<span class="subtab-badge">${completed}/${total}</span>` : ''}
+        </button>
+      </div>
+    `;
+  }
+
+  function renderCardioSubView() {
+    const todayKey = getTodayKey();
+    const todayCardio = getCardioForDate(todayKey);
+    const todayTotalMin = todayCardio.reduce((sum, c) => sum + c.durationMin, 0);
+    const cf = state.cardioForm;
+
+    return `
+      <section class="card set-entry-card" aria-label="Kardiyo Kaydı">
+        <div class="card-header-row">
+          <span class="eyebrow">KARDİYO KAYDI</span>
+          <span class="meta-dot">${escapeHtml(formatShortDateTR(todayKey))}</span>
+        </div>
+
+        <label class="field-label">Kardiyo Türü</label>
+        <div class="cardio-type-pills">
+          ${CARDIO_TYPES.map((t) => `
+            <button type="button" class="ex-chip ${cf.type === t ? 'active' : ''}" data-action="cardio-type" data-type="${escapeHtml(t)}">
+              ${escapeHtml(t)}
+            </button>
+          `).join('')}
+        </div>
+
+        ${cf.type === 'Özel' ? `
+          <div style="margin-top:10px;">
+            <label class="field-label" for="cardio-custom-type">Özel Tür Adı</label>
+            <input id="cardio-custom-type" class="text-input" type="text" value="${escapeHtml(cf.customType)}" placeholder="Örn: Merdiven, İp Atlama, Kürek" maxlength="40" autocomplete="off">
+          </div>
+        ` : ''}
+
+        <div style="margin-top:12px;">
+          <label class="field-label" for="cardio-duration">Süre (Dakika)</label>
+          <div class="stepper-row">
+            <button type="button" class="step-btn" data-action="cardio-dur-dec" aria-label="Süreyi 5 dk azalt">−5</button>
+            <div class="value-box">
+              <input id="cardio-duration" class="big-num-input" type="number" inputmode="numeric" step="1" min="1" value="${escapeHtml(cf.durationMin)}" aria-label="Süre (dakika)">
+              <span class="unit-label">DAKİKA</span>
+            </div>
+            <button type="button" class="step-btn" data-action="cardio-dur-inc" aria-label="Süreyi 5 dk artır">+5</button>
+          </div>
+        </div>
+
+        <div class="cardio-opt-grid">
+          <div>
+            <label class="field-label" for="cardio-distance">Mesafe (km)</label>
+            <input id="cardio-distance" class="text-input compact-input" type="number" inputmode="decimal" step="0.1" min="0" value="${escapeHtml(cf.distanceKm)}" placeholder="İsteğe bağlı">
+          </div>
+          <div>
+            <label class="field-label" for="cardio-speed">Hız (km/h)</label>
+            <input id="cardio-speed" class="text-input compact-input" type="number" inputmode="decimal" step="0.1" min="0" value="${escapeHtml(cf.speedKmh)}" placeholder="İsteğe bağlı">
+          </div>
+          <div>
+            <label class="field-label" for="cardio-incline">Eğim / Seviye</label>
+            <input id="cardio-incline" class="text-input compact-input" type="text" value="${escapeHtml(cf.incline)}" placeholder="Örn: %8 / Sv.6" maxlength="24">
+          </div>
+          <div>
+            <label class="field-label" for="cardio-calories">Kalori (kcal)</label>
+            <input id="cardio-calories" class="text-input compact-input" type="number" inputmode="numeric" step="1" min="0" value="${escapeHtml(cf.calories)}" placeholder="İsteğe bağlı">
+          </div>
+        </div>
+
+        <button type="button" class="save-set-btn" data-action="save-cardio" style="margin-top:14px;">
+          <span>KARDİYO KAYDET</span>
+        </button>
+      </section>
+
+      <section class="card" aria-label="Bugünkü Kardiyo Kayıtları">
+        <div class="card-header-row">
+          <span class="eyebrow">BUGÜNKÜ KARDİYO (${todayCardio.length})</span>
+          ${todayTotalMin > 0 ? `<span class="pr-chip">${formatDurationTR(todayTotalMin)}</span>` : ''}
+        </div>
+        ${todayCardio.length === 0 ? `
+          <p class="muted-line">Bugün için henüz kardiyo kaydı eklenmedi.</p>
+        ` : `
+          <ul class="set-list">
+            ${todayCardio.map((c) => {
+              const meta = formatCardioMeta(c);
+              return `
+                <li class="set-row">
+                  <div class="cardio-item-main">
+                    <div class="cardio-item-top">
+                      <strong>${escapeHtml(c.type)}</strong>
+                      <span class="cardio-dur-pill">${c.durationMin} dk</span>
+                    </div>
+                    <div class="cardio-item-sub">
+                      <span>${meta ? escapeHtml(meta) : 'Ek detay girilmedi'}</span>
+                      <span>${formatTime(c.timestamp)}</span>
+                    </div>
+                  </div>
+                  <button type="button" class="icon-del-btn" data-action="delete-cardio" data-id="${escapeHtml(c.id)}" aria-label="Kardiyo kaydını sil">×</button>
+                </li>
+              `;
+            }).join('')}
+          </ul>
+        `}
+      </section>
+    `;
+  }
+
+  function renderSupplementSubView() {
+    const todayKey = getTodayKey();
+    const { completed, total, todayMap } = getTodaySupplementProgress();
+    const pct = total > 0 ? Math.round((completed / total) * 100) : 0;
+
+    // Son 7 günlük kısa özet
+    const last7 = [];
+    const now = new Date();
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+      const key = formatDateKey(d);
+      const dayLogs = state.supplementLogs.filter((l) => l.date === key && l.taken);
+      const wdIdx = (d.getDay() + 6) % 7;
+      last7.push({
+        key,
+        label: WEEKDAYS_SHORT_TR[wdIdx],
+        count: dayLogs.length,
+        isToday: key === todayKey
+      });
+    }
+
+    return `
+      <section class="card sup-progress-card" aria-label="Günlük Supplement İlerlemesi">
+        <div class="card-header-row">
+          <div>
+            <span class="eyebrow">GÜNLÜK SUPPLEMENT TAKİBİ</span>
+            <h2 class="sup-progress-title">Bugün: ${completed} / ${total} Tamamlandı</h2>
+          </div>
+          <button type="button" class="btn-chip btn-chip-accent" data-action="add-supplement">+ Ekle</button>
+        </div>
+
+        <div class="sup-progress-meta">
+          <span>${escapeHtml(formatFullDateTR(todayKey))}</span>
+          <strong>%${pct}</strong>
+        </div>
+        <div class="timer-progress-track" style="margin-bottom:0;">
+          <div class="timer-progress-bar" style="width:${pct}%"></div>
+        </div>
+      </section>
+
+      <section class="card" aria-label="Supplement Kontrol Listesi">
+        ${state.supplements.length === 0 ? `
+          <div class="empty-card" style="padding:14px 8px;">
+            <p class="empty-title">Liste boş</p>
+            <p class="empty-sub">Takip etmek için yukarıdaki <strong>+ Ekle</strong> butonuna dokun.</p>
+          </div>
+        ` : `
+          <ul class="sup-list">
+            ${state.supplements.map((sup) => {
+              const log = todayMap.get(sup.id);
+              const taken = Boolean(log);
+              return `
+                <li class="sup-row ${taken ? 'is-taken' : ''}">
+                  <button type="button" class="sup-check-area" data-action="toggle-supplement" data-id="${escapeHtml(sup.id)}" role="checkbox" aria-checked="${taken}">
+                    <span class="sup-checkbox ${taken ? 'checked' : ''}" aria-hidden="true">${taken ? '✓' : ''}</span>
+                    <span class="sup-info">
+                      <strong class="sup-name">${escapeHtml(sup.name)}</strong>
+                      <span class="sup-dose">${sup.dose ? escapeHtml(sup.dose) : 'Doz/not eklenmedi'}${taken ? ` • ${formatTime(log.timestamp)} alındı` : ''}</span>
+                    </span>
+                  </button>
+                  <div class="sup-row-actions">
+                    <button type="button" class="icon-edit-btn" data-action="edit-supplement" data-id="${escapeHtml(sup.id)}" aria-label="${escapeHtml(sup.name)} düzenle">✎</button>
+                    <button type="button" class="icon-del-btn" data-action="delete-supplement" data-id="${escapeHtml(sup.id)}" aria-label="${escapeHtml(sup.name)} sil">×</button>
+                  </div>
+                </li>
+              `;
+            }).join('')}
+          </ul>
+        `}
+      </section>
+
+      <section class="card" aria-label="Son 7 Gün Supplement Özeti">
+        <div class="card-header-row">
+          <span class="eyebrow">SON 7 GÜN ALIM GEÇMİŞİ</span>
+          <span class="meta-dot">Her gün otomatik yenilenir</span>
+        </div>
+        <div class="sup-week-strip">
+          ${last7.map((d) => {
+            const full = total > 0 && d.count >= total;
+            const partial = d.count > 0 && !full;
+            return `
+              <div class="sup-day-chip ${d.isToday ? 'is-today' : ''} ${full ? 'is-full' : (partial ? 'is-partial' : '')}">
+                <span class="sup-day-wd">${d.label}</span>
+                <strong class="sup-day-cnt">${d.count}</strong>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </section>
+    `;
+  }
+
   // --- Sekme 1: ANTRENMAN ---
   function renderWorkoutView() {
+    const subNav = renderWorkoutSubNav();
+    if (state.workoutSubTab === 'kardiyo') {
+      return subNav + renderCardioSubView();
+    }
+    if (state.workoutSubTab === 'supplement') {
+      return subNav + renderSupplementSubView();
+    }
+
     const selectedDay = getSelectedDay();
     const dayExercises = selectedDay ? getExercisesForDay(selectedDay.id) : [];
     const selectedEx = getSelectedExercise();
@@ -912,7 +1391,7 @@
     const todaySets = selectedEx ? getTodaySetsForExercise(selectedEx.id) : [];
     const pr = selectedEx ? getExercisePR(selectedEx.id) : null;
 
-    return `
+    return subNav + `
       <!-- Üst Antrenman Günü / Şablon Seçici -->
       <section class="selector-block" aria-label="Antrenman Günü Seçici">
         <div class="pill-scroller" id="day-scroller">
@@ -1077,6 +1556,12 @@
     const sets = selectedEx ? getSetsForExercise(selectedEx.id) : [];
     const pr = selectedEx ? getExercisePR(selectedEx.id) : null;
 
+    // Seçili dönem kardiyo özeti
+    const periodCardio = getCardioForPeriod(state.historyCardioPeriod);
+    const periodCardioMin = periodCardio.reduce((sum, c) => sum + c.durationMin, 0);
+    const periodCardioKm = periodCardio.reduce((sum, c) => sum + (Number(c.distanceKm) || 0), 0);
+    const periodCardioKcal = periodCardio.reduce((sum, c) => sum + (Number(c.calories) || 0), 0);
+
     // Tarih bazlı gruplama (en yeni tarih üstte)
     const groupedMap = new Map();
     for (const s of sets) {
@@ -1099,6 +1584,62 @@
       .sort((a, b) => b.pr.maxWeight - a.pr.maxWeight);
 
     return `
+      <!-- Seçili Dönem Kardiyo Özeti -->
+      <section class="card" aria-label="Kardiyo Özeti">
+        <div class="card-header-row">
+          <span class="eyebrow">KARDİYO ÖZETİ</span>
+          <span class="meta-dot">${periodCardio.length} seans</span>
+        </div>
+        <div class="period-pills">
+          ${[
+            { id: 'week', label: 'Bu Hafta' },
+            { id: 'month', label: 'Bu Ay' },
+            { id: '30d', label: 'Son 30 Gün' },
+            { id: 'all', label: 'Tümü' }
+          ].map((p) => `
+            <button type="button" class="mini-seg-btn ${state.historyCardioPeriod === p.id ? 'active' : ''}" data-action="history-cardio-period" data-period="${p.id}">
+              ${p.label}
+            </button>
+          `).join('')}
+        </div>
+
+        <div class="stats-grid" style="margin-top:12px;">
+          <div class="stat-box stat-highlight">
+            <span class="stat-label">TOPLAM KARDİYO SÜRESİ</span>
+            <strong class="stat-val">${formatDurationTR(periodCardioMin)}</strong>
+            <span class="stat-sub">${periodCardioMin} dakika toplam</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">TOPLAM SEANS</span>
+            <strong class="stat-val">${periodCardio.length}</strong>
+            <span class="stat-sub">${periodCardioKm > 0 ? `${formatWeight(periodCardioKm)} km` : 'Kayıtlı kardiyo'}${periodCardioKcal > 0 ? ` • ${formatVolume(periodCardioKcal)} kcal` : ''}</span>
+          </div>
+        </div>
+
+        ${periodCardio.length > 0 ? `
+          <ul class="set-list" style="margin-top:12px;">
+            ${periodCardio.slice(0, 6).map((c) => {
+              const meta = formatCardioMeta(c);
+              return `
+                <li class="set-row">
+                  <div class="cardio-item-main">
+                    <div class="cardio-item-top">
+                      <strong>${escapeHtml(c.type)}</strong>
+                      <span class="cardio-dur-pill">${c.durationMin} dk</span>
+                    </div>
+                    <div class="cardio-item-sub">
+                      <span>${escapeHtml(formatShortDateTR(c.date))}${meta ? ` • ${escapeHtml(meta)}` : ''}</span>
+                      <span>${formatTime(c.timestamp)}</span>
+                    </div>
+                  </div>
+                  <button type="button" class="icon-del-btn" data-action="delete-cardio" data-id="${escapeHtml(c.id)}" aria-label="Kardiyo kaydını sil">×</button>
+                </li>
+              `;
+            }).join('')}
+          </ul>
+        ` : `<p class="muted-line" style="margin-top:10px;">Seçili dönemde kayıtlı kardiyo seansı bulunmuyor.</p>`}
+      </section>
+
       <section class="card">
         <label class="field-label" for="history-ex-select">Hareket Seç</label>
         <select id="history-ex-select" class="select-input">
@@ -1212,6 +1753,11 @@
       if (!setsByDate.has(s.date)) setsByDate.set(s.date, []);
       setsByDate.get(s.date).push(s);
     }
+    const cardioByDate = new Map();
+    for (const c of state.cardio) {
+      if (!cardioByDate.has(c.date)) cardioByDate.set(c.date, []);
+      cardioByDate.get(c.date).push(c);
+    }
 
     const cursor = state.calendarCursor;
     let periodLabel = '';
@@ -1239,7 +1785,8 @@
           empty: false,
           key,
           dayNum: day,
-          setsCount: (setsByDate.get(key) || []).length
+          setsCount: (setsByDate.get(key) || []).length,
+          cardioCount: (cardioByDate.get(key) || []).length
         });
       }
     } else {
@@ -1255,21 +1802,28 @@
           empty: false,
           key,
           dayNum: dt.getDate(),
-          setsCount: (setsByDate.get(key) || []).length
+          setsCount: (setsByDate.get(key) || []).length,
+          cardioCount: (cardioByDate.get(key) || []).length
         });
       }
     }
 
-    const trainedDaysInPeriod = visibleKeys.filter((k) => (setsByDate.get(k) || []).length > 0).length;
+    const trainedDaysInPeriod = visibleKeys.filter(
+      (k) => (setsByDate.get(k) || []).length > 0 || (cardioByDate.get(k) || []).length > 0
+    ).length;
     const totalSetsInPeriod = visibleKeys.reduce((acc, k) => acc + (setsByDate.get(k) || []).length, 0);
-    const totalVolInPeriod = visibleKeys.reduce(
-      (acc, k) => acc + (setsByDate.get(k) || []).reduce((sAcc, s) => sAcc + s.weight * s.reps, 0),
+    const totalCardioMinInPeriod = visibleKeys.reduce(
+      (acc, k) => acc + (cardioByDate.get(k) || []).reduce((cAcc, c) => cAcc + c.durationMin, 0),
       0
     );
 
-    // Seçili günün hareket ve set dökümü
+    // Seçili günün hareket, set, kardiyo ve supplement dökümü
     const selectedDate = state.selectedCalendarDate || todayKey;
     const selectedDaySets = (setsByDate.get(selectedDate) || []).slice().sort((a, b) => a.timestamp - b.timestamp);
+    const selectedDayCardio = (cardioByDate.get(selectedDate) || []).slice().sort((a, b) => a.timestamp - b.timestamp);
+    const selectedDaySups = state.supplementLogs
+      .filter((l) => l.date === selectedDate && l.taken)
+      .sort((a, b) => a.timestamp - b.timestamp);
 
     const exGroups = [];
     const exGroupMap = new Map();
@@ -1286,6 +1840,8 @@
     }
 
     const selectedDayVolume = selectedDaySets.reduce((sum, s) => sum + s.weight * s.reps, 0);
+    const selectedDayCardioMin = selectedDayCardio.reduce((sum, c) => sum + c.durationMin, 0);
+    const hasAnyActivity = selectedDaySets.length > 0 || selectedDayCardio.length > 0 || selectedDaySups.length > 0;
 
     return `
       <section class="card calendar-card">
@@ -1309,7 +1865,7 @@
         <div class="cal-summary-strip">
           <div><strong>${trainedDaysInPeriod}</strong><span>Çalışılan Gün</span></div>
           <div><strong>${totalSetsInPeriod}</strong><span>Toplam Set</span></div>
-          <div><strong>${formatVolume(totalVolInPeriod)}</strong><span>Hacim (kg)</span></div>
+          <div><strong>${totalCardioMinInPeriod} dk</strong><span>Kardiyo</span></div>
         </div>
 
         <!-- Gün Başlıkları -->
@@ -1321,7 +1877,7 @@
         <div class="cal-grid ${state.calendarMode === 'week' ? 'week-mode' : ''}">
           ${cells.map((cell) => {
             if (cell.empty) return `<div class="cal-cell empty"></div>`;
-            const isTrained = cell.setsCount > 0;
+            const isTrained = cell.setsCount > 0 || cell.cardioCount > 0;
             const isToday = cell.key === todayKey;
             const isSelected = cell.key === selectedDate;
             return `
@@ -1330,42 +1886,86 @@
                 data-action="cal-select-date"
                 data-date="${cell.key}">
                 <span class="cal-day-num">${cell.dayNum}</span>
-                ${isTrained ? `<span class="cal-dot" title="${cell.setsCount} set"></span>` : `<span class="cal-dot-spacer"></span>`}
+                ${isTrained ? `<span class="cal-dot" title="${cell.setsCount} set, ${cell.cardioCount} kardiyo"></span>` : `<span class="cal-dot-spacer"></span>`}
               </button>
             `;
           }).join('')}
         </div>
       </section>
 
-      <!-- Seçili Gün Detay Listesi -->
+      <!-- Seçili Gün Detay Listesi ("O Gün Ne Çalıştım?") -->
       <section class="card">
         <div class="card-header-row">
           <div>
-            <span class="eyebrow">SEÇİLİ GÜN</span>
+            <span class="eyebrow">O GÜN NE ÇALIŞTIM?</span>
             <h3 class="cal-selected-heading">${escapeHtml(formatFullDateTR(selectedDate))}</h3>
           </div>
           ${selectedDaySets.length > 0 ? `<span class="pr-chip">${exGroups.length} hareket • ${selectedDaySets.length} set</span>` : ''}
         </div>
 
-        ${selectedDaySets.length === 0 ? `
-          <p class="muted-line">Bu tarihte kayıtlı antrenman bulunmuyor.</p>
+        ${!hasAnyActivity ? `
+          <p class="muted-line">Bu tarihte kayıtlı antrenman, kardiyo veya supplement kaydı bulunmuyor.</p>
         ` : `
-          <div class="cal-day-meta">Toplam Günlük Hacim: <strong>${formatVolume(selectedDayVolume)} kg</strong></div>
-          <div class="cal-exercises-list">
-            ${exGroups.map((grp) => `
-              <div class="cal-ex-block">
-                <div class="cal-ex-head">
-                  <strong>${escapeHtml(grp.name)}</strong>
-                  <span>${grp.sets.length} set</span>
+          ${selectedDaySets.length > 0 ? `
+            <div class="cal-day-meta">Toplam Günlük Hacim: <strong>${formatVolume(selectedDayVolume)} kg</strong></div>
+            <div class="cal-exercises-list">
+              ${exGroups.map((grp) => `
+                <div class="cal-ex-block">
+                  <div class="cal-ex-head">
+                    <strong>${escapeHtml(grp.name)}</strong>
+                    <span>${grp.sets.length} set</span>
+                  </div>
+                  <div class="cal-ex-sets">
+                    ${grp.sets.map((s, idx) => `
+                      <span class="cal-set-tag"><em>#${idx + 1}</em> ${formatWeight(s.weight)} kg × ${s.reps}</span>
+                    `).join('')}
+                  </div>
                 </div>
-                <div class="cal-ex-sets">
-                  ${grp.sets.map((s, idx) => `
-                    <span class="cal-set-tag"><em>#${idx + 1}</em> ${formatWeight(s.weight)} kg × ${s.reps}</span>
-                  `).join('')}
-                </div>
+              `).join('')}
+            </div>
+          ` : ''}
+
+          ${selectedDayCardio.length > 0 ? `
+            <div class="cal-sub-section">
+              <div class="card-header-row" style="margin-bottom:8px;">
+                <span class="eyebrow">KARDİYO KAYITLARI (${selectedDayCardio.length})</span>
+                <span class="pr-chip">${formatDurationTR(selectedDayCardioMin)}</span>
               </div>
-            `).join('')}
-          </div>
+              <ul class="set-list">
+                ${selectedDayCardio.map((c) => {
+                  const meta = formatCardioMeta(c);
+                  return `
+                    <li class="set-row">
+                      <div class="cardio-item-main">
+                        <div class="cardio-item-top">
+                          <strong>${escapeHtml(c.type)}</strong>
+                          <span class="cardio-dur-pill">${c.durationMin} dk</span>
+                        </div>
+                        <div class="cardio-item-sub">
+                          <span>${meta ? escapeHtml(meta) : 'Ek detay girilmedi'}</span>
+                          <span>${formatTime(c.timestamp)}</span>
+                        </div>
+                      </div>
+                      <button type="button" class="icon-del-btn" data-action="delete-cardio" data-id="${escapeHtml(c.id)}" aria-label="Kardiyo kaydını sil">×</button>
+                    </li>
+                  `;
+                }).join('')}
+              </ul>
+            </div>
+          ` : ''}
+
+          ${selectedDaySups.length > 0 ? `
+            <div class="cal-sub-section">
+              <div class="card-header-row" style="margin-bottom:8px;">
+                <span class="eyebrow">ALINAN SUPPLEMENTLER (${selectedDaySups.length})</span>
+              </div>
+              <div class="cal-ex-sets">
+                ${selectedDaySups.map((l) => `
+                  <span class="cal-set-tag cal-sup-tag">✓ ${escapeHtml(l.supplementName)}</span>
+                `).join('')}
+              </div>
+            </div>
+          ` : ''}
         `}
       </section>
     `;
@@ -1481,7 +2081,7 @@
           <span class="eyebrow">UYGULAMA DURUMU</span>
         </div>
         <div class="info-list">
-          <div class="info-row"><span>Kayıtlı Veri</span><strong>${state.days.length} gün • ${state.exercises.length} hareket • ${state.sets.length} set</strong></div>
+          <div class="info-row"><span>Kayıtlı Veri</span><strong>${state.days.length} gün • ${state.sets.length} set • ${state.cardio.length} kardiyo • ${state.supplements.length} supp</strong></div>
           <div class="info-row"><span>Çevrimdışı Önbellek (SW)</span><strong>${state.swReady ? 'Aktif (Uçak Modu Hazır)' : 'Yerel Mod'}</strong></div>
           <div class="info-row"><span>Çalışma Modu</span><strong>${isStandalone ? 'Tam Ekran Uygulama' : 'Tarayıcı Modu'}</strong></div>
         </div>
@@ -1527,10 +2127,17 @@
     const subtitle = document.getElementById('header-subtitle');
     if (subtitle) {
       if (state.tab === 'antrenman') {
-        const d = getSelectedDay();
-        subtitle.textContent = d ? `${formatShortDateTR(getTodayKey())} • ${d.name}` : formatShortDateTR(getTodayKey());
+        if (state.workoutSubTab === 'kardiyo') {
+          subtitle.textContent = `${formatShortDateTR(getTodayKey())} • Kardiyo`;
+        } else if (state.workoutSubTab === 'supplement') {
+          const { completed, total } = getTodaySupplementProgress();
+          subtitle.textContent = `Supplement • Bugün ${completed}/${total}`;
+        } else {
+          const d = getSelectedDay();
+          subtitle.textContent = d ? `${formatShortDateTR(getTodayKey())} • ${d.name}` : formatShortDateTR(getTodayKey());
+        }
       } else if (state.tab === 'gecmis') {
-        subtitle.textContent = 'Geçmiş & PR Gelişimi';
+        subtitle.textContent = 'Geçmiş, PR & Kardiyo Özeti';
       } else if (state.tab === 'takvim') {
         subtitle.textContent = 'Çalışılan Günler Takvimi';
       } else {
@@ -1687,10 +2294,48 @@
         case 'reset-all':
           openResetAllModal();
           break;
+        case 'workout-subtab':
+          if (state.workoutSubTab === 'kardiyo') syncCardioFormFromDOM();
+          state.workoutSubTab = target.dataset.subtab;
+          render();
+          break;
+        case 'cardio-type':
+          syncCardioFormFromDOM();
+          state.cardioForm.type = target.dataset.type;
+          render();
+          break;
+        case 'cardio-dur-dec':
+          adjustCardioDuration(-5);
+          break;
+        case 'cardio-dur-inc':
+          adjustCardioDuration(5);
+          break;
+        case 'save-cardio':
+          handleSaveCardio();
+          break;
+        case 'delete-cardio':
+          handleDeleteCardio(target.dataset.id);
+          break;
+        case 'toggle-supplement':
+          handleToggleSupplement(target.dataset.id);
+          break;
+        case 'add-supplement':
+          openAddSupplementModal();
+          break;
+        case 'edit-supplement':
+          openEditSupplementModal(target.dataset.id);
+          break;
+        case 'delete-supplement':
+          openDeleteSupplementConfirm(target.dataset.id);
+          break;
+        case 'history-cardio-period':
+          state.historyCardioPeriod = target.dataset.period;
+          render();
+          break;
       }
     });
 
-    // Doğrudan sayısal giriş değişikliklerini yakala
+    // Doğrudan sayısal ve kardiyo form giriş değişikliklerini yakala
     main.addEventListener('input', (e) => {
       if (e.target.id === 'weight-input') {
         const val = parseFloat(String(e.target.value).replace(',', '.'));
@@ -1698,6 +2343,18 @@
       } else if (e.target.id === 'reps-input') {
         const val = parseInt(e.target.value, 10);
         if (Number.isFinite(val) && val >= 1) state.inputReps = val;
+      } else if (e.target.id === 'cardio-custom-type') {
+        state.cardioForm.customType = e.target.value;
+      } else if (e.target.id === 'cardio-duration') {
+        state.cardioForm.durationMin = e.target.value;
+      } else if (e.target.id === 'cardio-distance') {
+        state.cardioForm.distanceKm = e.target.value;
+      } else if (e.target.id === 'cardio-speed') {
+        state.cardioForm.speedKmh = e.target.value;
+      } else if (e.target.id === 'cardio-incline') {
+        state.cardioForm.incline = e.target.value;
+      } else if (e.target.id === 'cardio-calories') {
+        state.cardioForm.calories = e.target.value;
       }
     });
 
@@ -1711,6 +2368,9 @@
     // Alt navigasyon sekmeleri
     document.querySelectorAll('.nav-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
+        if (state.tab === 'antrenman' && state.workoutSubTab === 'kardiyo') {
+          syncCardioFormFromDOM();
+        }
         state.tab = btn.dataset.tab;
         if (state.tab === 'gecmis' && state.settings.selectedExerciseId) {
           state.historyExerciseId = state.settings.selectedExerciseId;
@@ -1721,11 +2381,12 @@
       });
     });
 
-    // Üst canlı sayaç hapına tıklayınca Antrenman sekmesine dön
+    // Üst canlı sayaç hapına tıklayınca Antrenman > Ağırlık sekmesine dön
     const headerPill = document.getElementById('header-timer-pill');
     if (headerPill) {
       headerPill.addEventListener('click', () => {
         state.tab = 'antrenman';
+        state.workoutSubTab = 'agirlik';
         render();
         const card = document.getElementById('rest-timer-card');
         if (card) card.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -1738,12 +2399,26 @@
       importInput.addEventListener('change', handleImportFileSelected);
     }
 
-    // Ekran kilidi açılınca sayacı senkronize et
+    // Tarih gece yarısını geçtiğinde günlük supplement/antrenman ekranını otomatik yenile
+    const checkDateRollover = () => {
+      const nowKey = getTodayKey();
+      if (state.activeDateKey && nowKey !== state.activeDateKey) {
+        state.activeDateKey = nowKey;
+        state.selectedCalendarDate = nowKey;
+        state.calendarCursor = new Date();
+        render();
+      }
+    };
+
+    // Ekran kilidi açılınca sayacı ve tarihi senkronize et
     document.addEventListener('visibilitychange', () => {
-      if (!document.hidden && state.timer.running) {
-        tickTimer();
+      if (!document.hidden) {
+        if (state.timer.running) tickTimer();
+        checkDateRollover();
       }
     });
+
+    setInterval(checkDateRollover, 60000);
   }
 
   // --- Service Worker Kaydı ---
@@ -1773,7 +2448,11 @@
     state.days = loaded.days;
     state.exercises = loaded.exercises;
     state.sets = loaded.sets;
+    state.cardio = loaded.cardio || [];
+    state.supplements = loaded.supplements || [];
+    state.supplementLogs = loaded.supplementLogs || [];
     state.settings = loaded.settings;
+    state.activeDateKey = getTodayKey();
 
     ensureValidSelections();
 

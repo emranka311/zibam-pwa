@@ -1545,6 +1545,351 @@ select {
   color: #FFD5D9;
 }
 
+/* --- Antrenman Alt Sekme Çubuğu (Ağırlık / Kardiyo / Supplement) --- */
+.subtab-bar {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 4px;
+}
+
+.subtab-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 800;
+  min-height: 40px;
+  padding: 6px 6px;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease, transform 0.08s ease;
+}
+
+.subtab-btn.active {
+  background: linear-gradient(135deg, var(--volt) 0%, var(--volt-light) 100%);
+  color: var(--volt-text);
+  box-shadow: 0 3px 12px rgba(139, 92, 246, 0.3);
+}
+
+.subtab-btn:active {
+  transform: scale(0.97);
+}
+
+.subtab-badge {
+  font-size: 10px;
+  font-weight: 900;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  color: var(--volt-light);
+  font-variant-numeric: tabular-nums;
+}
+
+.subtab-btn.active .subtab-badge {
+  background: rgba(255, 255, 255, 0.22);
+  color: #FFFFFF;
+}
+
+/* --- Kardiyo Formu & Kartları --- */
+.cardio-type-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.cardio-opt-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.compact-input {
+  min-height: 44px;
+  padding: 9px 12px;
+  font-size: 14px;
+}
+
+.cardio-item-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+
+.cardio-item-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.cardio-dur-pill {
+  flex-shrink: 0;
+  font-size: 12px;
+  font-weight: 900;
+  color: #FFFFFF;
+  background: var(--volt);
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cardio-item-sub {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+/* --- Supplement Takibi --- */
+.sup-progress-card {
+  border-color: var(--volt-border);
+  background: linear-gradient(180deg, rgba(139, 92, 246, 0.14) 0%, var(--surface) 100%);
+}
+
+.sup-progress-title {
+  margin: 4px 0 0;
+  font-size: 19px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+
+.sup-progress-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-bottom: 8px;
+}
+
+.sup-progress-meta strong {
+  color: var(--volt-light);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.btn-chip-accent {
+  background: var(--volt);
+  border-color: var(--volt);
+  color: #FFFFFF;
+}
+
+.sup-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sup-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 6px 8px 6px 6px;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.sup-row.is-taken {
+  border-color: var(--volt-border);
+  background: rgba(139, 92, 246, 0.14);
+}
+
+.sup-check-area {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  padding: 6px;
+  cursor: pointer;
+  min-height: 48px;
+}
+
+.sup-checkbox {
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  border: 2px solid #475069;
+  background: #0B0D12;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+  font-weight: 900;
+  color: #FFFFFF;
+  flex-shrink: 0;
+  transition: background 0.14s ease, border-color 0.14s ease, transform 0.1s ease;
+}
+
+.sup-checkbox.checked {
+  background: linear-gradient(135deg, var(--volt) 0%, var(--volt-light) 100%);
+  border-color: var(--volt-light);
+  box-shadow: 0 2px 10px rgba(139, 92, 246, 0.4);
+}
+
+.sup-check-area:active .sup-checkbox {
+  transform: scale(0.9);
+}
+
+.sup-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.sup-name {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.sup-row.is-taken .sup-name {
+  color: #FFFFFF;
+}
+
+.sup-dose {
+  font-size: 12px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sup-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.icon-edit-btn {
+  width: 36px;
+  height: 40px;
+  border: 1px solid var(--border);
+  background: #12151C;
+  color: var(--text-muted);
+  border-radius: 10px;
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.icon-edit-btn:active {
+  border-color: var(--volt-light);
+  color: var(--volt-light);
+}
+
+.sup-row-actions .icon-del-btn {
+  width: 36px;
+  height: 40px;
+  border-radius: 10px;
+  background: #12151C;
+}
+
+.sup-week-strip {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 6px;
+}
+
+.sup-day-chip {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+
+.sup-day-chip.is-partial {
+  border-color: var(--volt-border);
+  background: var(--volt-dim);
+}
+
+.sup-day-chip.is-full {
+  border-color: var(--volt);
+  background: var(--volt);
+  color: #FFFFFF;
+}
+
+.sup-day-chip.is-today {
+  box-shadow: 0 0 0 1px #FFFFFF;
+}
+
+.sup-day-wd {
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--text-muted);
+}
+
+.sup-day-chip.is-full .sup-day-wd {
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.sup-day-cnt {
+  font-size: 14px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- Geçmiş Dönem Seçici & Takvim Alt Bölümleri --- */
+.period-pills {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  background: #0B0D12;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  padding: 3px;
+}
+
+.period-pills .mini-seg-btn {
+  padding: 8px 4px;
+  font-size: 11px;
+  text-align: center;
+}
+
+.cal-sub-section {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(43, 50, 66, 0.7);
+}
+
+.cal-sup-tag {
+  border-color: var(--volt-border);
+  background: var(--volt-dim);
+  color: #FFFFFF;
+}
+
 @keyframes pulseGlow {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.72; }
