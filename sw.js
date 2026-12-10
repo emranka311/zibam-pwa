@@ -4,7 +4,7 @@
  * Hiçbir harici kaynağa istek atmaz.
  */
 
-const CACHE_NAME = 'zibam-pwa-v3';
+const CACHE_NAME = 'zibam-pwa-v4';
 
 const PRECACHE_ASSETS = [
   './',

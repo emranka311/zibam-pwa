@@ -2215,7 +2215,7 @@
         case 'pick-history-ex':
           state.historyExerciseId = target.dataset.id;
           render();
-          main.scrollTo({ top: 0, behavior: 'smooth' });
+          window.scrollTo({ top: 0, behavior: 'smooth' });
           break;
         case 'cal-mode':
           state.calendarMode = target.dataset.mode;
@@ -2376,8 +2376,7 @@
           state.historyExerciseId = state.settings.selectedExerciseId;
         }
         render();
-        const mainEl = document.getElementById('app-main');
-        if (mainEl) mainEl.scrollTop = 0;
+        window.scrollTo(0, 0);
       });
     });
 
