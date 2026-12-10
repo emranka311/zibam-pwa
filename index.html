@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="ZIBAM">
+  <meta name="theme-color" content="#8B5CF6">
+  <meta name="format-detection" content="telephone=no">
+  <meta name="description" content="ZIBAM — Tamamen çevrimdışı çalışan, tek elle kolay kullanılan antrenman ve ağırlık defteri.">
+  <title>ZIBAM — Antrenman Defteri</title>
+
+  <link rel="manifest" href="./manifest.json">
+  <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
+  <link rel="icon" type="image/png" sizes="512x512" href="./icon-512.png">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Üst Başlık (Dynamic Island / Çentik Safe-Area Uyumlu) -->
+    <header class="app-header">
+      <div class="brand-group">
+        <div class="brand-logo">
+          <img src="./icon-192.png" alt="ZIBAM Logo" class="brand-logo-img">
+        </div>
+        <div class="brand-text">
+          <h1 class="brand-title">ZIBAM</h1>
+          <span class="brand-sub" id="header-subtitle">Antrenman Defteri</span>
+        </div>
+      </div>
+
+      <button type="button" id="header-timer-pill" class="header-timer-pill" hidden aria-label="Aktif dinlenme sayacı">
+        ⏱ 01:30
+      </button>
+    </header>
+
+    <!-- Ana Kaydırılabilir İçerik -->
+    <main id="app-main" class="app-main" role="main"></main>
+
+    <!-- Alt Navigasyon (iPhone Home Indicator Safe-Area Uyumlu) -->
+    <nav class="bottom-nav" role="tablist" aria-label="Ana Menü">
+      <button type="button" class="nav-btn active" data-tab="antrenman" role="tab" aria-selected="true">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M6.5 6.5v11M17.5 6.5v11M3 9v6M21 9v6M6.5 12h11"/>
+        </svg>
+        <span>Antrenman</span>
+      </button>
+
+      <button type="button" class="nav-btn" data-tab="gecmis" role="tab" aria-selected="false">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 17l6-6 4 4 8-8"/>
+          <path d="M17 7h4v4"/>
+        </svg>
+        <span>Geçmiş &amp; PR</span>
+      </button>
+
+      <button type="button" class="nav-btn" data-tab="takvim" role="tab" aria-selected="false">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="4" width="18" height="17" rx="2"/>
+          <path d="M16 2v4M8 2v4M3 10h18"/>
+        </svg>
+        <span>Takvim</span>
+      </button>
+
+      <button type="button" class="nav-btn" data-tab="ayarlar" role="tab" aria-selected="false">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="3"/>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+        </svg>
+        <span>Ayarlar</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Gizli JSON İçe Aktarma Dosya Seçici -->
+  <input id="import-json-input" type="file" accept=".json,application/json" hidden>
+
+  <!-- Modal -->
+  <div id="modal-overlay" class="modal-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-sheet">
+      <h2 id="modal-title" class="modal-title">Başlık</h2>
+      <div id="modal-body" class="modal-body"></div>
+      <div class="modal-actions">
+        <button type="button" id="modal-cancel-btn" class="btn btn-secondary">Vazgeç</button>
+        <button type="button" id="modal-confirm-btn" class="btn btn-primary">Kaydet</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Bildirimi -->
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="./db.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
